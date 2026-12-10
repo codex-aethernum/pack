@@ -1,114 +1,72 @@
-# Codex Aethernum: The NeverEnding Story
+# Codex Aethernum
 
-Minecraft 1.21.1 · NeoForge 21.1.251 · 220 модов · 12 ГБ heap
+Семейная сборка Minecraft: свободная песочница с исследованием, сражениями,
+строительством и автоматизацией в одном постоянном мире. Внутренняя прогрессия
+модов сохраняется; обязательное прохождение десяти эр для доступа ко всем
+занятиям не является направлением семейной версии.
 
-Сборка-фундамент: контента много, но прогрессия намеренно **не** доработана —
-логику ты выстраиваешь сам через Almost Unified и KubeJS.
+Канонические исходники и задачи находятся в организации
+[codex-aethernum](https://github.com/codex-aethernum). `pack` содержит состав,
+конфигурацию, KubeJS, упаковку и безопасную доставку; [tools](https://github.com/codex-aethernum/tools)
+содержит общие анализаторы, [book](https://github.com/codex-aethernum/book) — книгу.
+Доставку развивает `pack`: она зависит от его точного состава и политики файлов.
 
-## Воркспейс
+## Воспроизводимый состав
 
-Сборка — часть организации [codex-aethernum](https://github.com/codex-aethernum):
+Действующий семейный состав закреплён в
+[`distribution/playable-mods.lock.json`](distribution/playable-mods.lock.json):
+Minecraft **1.21.1**, NeoForge **21.1.251**, Java **21**, **218** клиентских и
+**202** серверных JAR. Источники, размеры, хеши и исправления перечислены в lock.
+`ops/content.py` воспроизводит скачивание и проверяет результат; сторонние JAR
+не хранятся в Git. Библиотеки сервера, launcher и загрузчик обновлений имеют
+отдельные lock-файлы в `distribution`.
 
-| Репозиторий | Что там |
-|---|---|
-| [pack](https://github.com/codex-aethernum/pack) | этот репозиторий: конфиги, KubeJS, оформление, доки |
-| [tools](https://github.com/codex-aethernum/tools) | скрипты сборки и три проверки, отдельно и без привязки к сборке |
-| [book](https://github.com/codex-aethernum/book) | Codex Aethernum Book — квестовая книга: 1165 заданий, 20 карт прогрессии |
-| [fork-coldsweat](https://github.com/codex-aethernum/fork-coldsweat) | форк Cold Sweat: правка изоляторов Aquamirae поверх 2.4.2 |
+Корневой `modlist.lock.json`, `MODLIST.md` и прежний `ROADMAP.md` описывают
+исходный состав и ранний замысел. Они сохранены как история, **не вход доставки**.
+Не запускай разрешение зависимостей до latest для семейного выпуска.
 
-Джарников модов в git нет: 1.1 ГБ чужого кода, который к тому же почти нигде
-нельзя перераздавать. Состав воспроизводится из `modlist.lock.json` —
-в нём слаг, версия, URL и SHA-1 каждого мода.
+## Разработка и проверка
 
-## Что где
+Работа ведётся по отдельным issue в [Project №1](https://github.com/orgs/codex-aethernum/projects/1).
+Для задачи создаётся ветка и PR. Перед merge необходимы проверки и отдельное
+ревью Codex. Состав модов, баланс, книгу и управление меняют только в рамках
+соответствующей задачи. [Правила репозитория](AGENTS.md), [порядок задач](PLANS.md).
 
-| Путь | Что это |
-|---|---|
-| `MODLIST.md` | состав по категориям |
-| `modlist.lock.json` | лок-файл: слаг, версия, URL, SHA-1 каждого мода |
-| `tools/` | сабмодуль [codex-aethernum/tools](https://github.com/codex-aethernum/tools): три проверки, резолв, скачивание. После клона: `git submodule update --init` |
-| `TROUBLESHOOTING.md` | разбор первого запуска и что чем чинилось |
-| `ROADMAP.md` | **замысел: единый путь через десять эр** |
-| `PLANS.md` | указатель на дерево задач и доску проекта |
-| `ADDITIONS.md` | кандидаты на добавление, разложенные по эрам |
-| `MENU.md` | оформление главного меню: фон, анимация, иконка |
-| `BRIDGES.md` | разбор мод-мостов и что из них заменено скриптами |
-| `modlist-curseforge.md` | 5 модов мимо Modrinth: откуда и как обновлять |
-| `client_only_mods.txt` | 15 модов, которые НЕ ставить на сервер |
-| `minecraft/config/almostunified/` | приоритеты юнификации руд/слитков |
-| `minecraft/kubejs/` | скелет скриптов с примерами гейтинга |
-
-## Первый запуск
-
-1. В Prism жми **Add Instance → Import** не нужно — инстанс уже в списке
-   (если не видно, перезапусти Prism: он был открыт во время создания).
-2. Первый запуск долгий (2–5 мин): NeoForge докачивает библиотеки, KubeJS
-   и Almost Unified генерируют остальные конфиги.
-3. После первого запуска проверь `minecraft/logs/almostunified/almostunified.log` —
-   там видно, какие руды реально свелись, а какие нет.
-
-## Almost Unified: как настроено
-
-`config/almostunified/unification/materials.json` — приоритет модов сверху вниз:
-
-```
-minecraft → mekanism → immersiveengineering → create → powah → ...
+```sh
+export TMPDIR="$PWD/.work/tmp" TMP="$PWD/.work/tmp" TEMP="$PWD/.work/tmp"
+mkdir -p "$TMPDIR"
+# Используй каталог на диске; не tmpfs.
+export JAVA21_HOME=/absolute/path/to/jdk-21
+export JAVA21="$JAVA21_HOME/bin/java"
+python3 -m unittest discover -s ops -p 'test*.py'
+# Получение закреплённого installer с проверкой SHA-256:
+python3 distribution/updater/packaging.py --help
 ```
 
-Побеждает первый мод в списке, у которого есть предмет с нужным тегом.
-Ванильные железо/золото/медь остаются ванильными, металлы техномодов
-сводятся к Mekanism как к самой глубокой цепочке переработки.
+Полный интеграционный прогон требует `PACKWIZ_JAR` с закреплённым
+`packwiz-installer-0.5.14.jar` и `PYTHONPATH="$PWD/ops:$PWD/distribution"`:
 
-Остальные файлы (`placeholders.json`, `duplicates.json`, `debug.json`)
-AU создаст сам при первом запуске — в них список материалов и правила
-сравнения дубликатов, их удобно править уже по факту.
-
-## KubeJS: с чего начинать
-
-- `server_scripts/00_expert_gating.js` — рецепты и теги, основная работа
-- `server_scripts/10_ie_stitch.js` — сшивка Immersive Engineering, заменяет отключённый engineeredcompatibility
-- `server_scripts/01_loot_and_world.js` — лут
-- `startup_scripts/00_registry.js` — свои предметы/блоки
-- `client_scripts/00_tooltips.js` — подсказки об изменённой прогрессии
-
-В игре: `/kubejs reload server_scripts` перезагружает рецепты без рестарта.
-`/kubejs hand` печатает id предмета в руке.
-
-## Сервер
-
-Когда дойдёт до сервера:
-
-1. Скопируй `minecraft/mods`, `config`, `kubejs` на сервер.
-2. Удали из серверных модов всё из `client_only_mods.txt`.
-3. Поставь NeoForge 21.1.251 server installer, Java 21.
-4. В `config/almostunified/startup.json` оставь `server_only: false` —
-   клиент и сервер должны юнифицировать одинаково, иначе рассинхрон рецептов.
-
-## Моды не с Modrinth
-
-FTB-стек (Quests + Library + Teams + XMod Compat), Architectury и LaserIO —
-подробности и способ обновления в `modlist-curseforge.md`.
-
-## Не установлено намеренно
-
-- **Embeddium** — конфликтует с Sodium, который здесь стоит.
-- **Create: Enchantment Industry** — под 1.21.1 доступен только форк,
-  тянущий за собой посторонний мод с драконами.
-
-## Проверка перед запуском
-
-```
-python tools/preflight.py minecraft/mods
-python tools/classcheck.py minecraft/mods
-python tools/apicheck.py minecraft/mods
+```sh
+python3 -m unittest discover -s distribution -p 'test*.py'
 ```
 
-Ловит два класса ошибок, на которых NeoForge падает ещё до меню:
+Без `JAVA21` и `PACKWIZ_JAR` часть тестов явно пропускается; такой прогон
+не считается проверкой клиентской транзакции. См. [полную процедуру](docs/operations/client-updates.md).
 
-1. `mods.toml` без `modLoader`/`loaderVersion` — мод отвергается как «not a valid mod file»;
-2. нарушенные `versionRange`, включая **optional**-зависимости: если мод присутствует,
-   диапазон обязан выполняться.
+## Выпуск и восстановление
 
-Понимает `type = "incompatible"` (там диапазон означает несовместимые версии,
-а не требуемые) и версии вида `1.21.1-1.0.212`, где спереди приписана версия Minecraft.
-Прогоняй после каждого добавления модов — дешевле, чем ловить это запуском.
+GitHub-коммит → неизменяемый кандидат → проверка на копии текущего мира →
+выход игроков и штатное сохранение → проверка финального состояния →
+готовность нового сервера → публикация соответствующего клиента.
+Привилегированные обработчики устанавливаются отдельно из проверенного кода.
+Сам push их не заменяет. Адреса, список игроков и параметры Coolify задаются
+вне Git; секреты не выдаются игре или клиентскому обновлятору.
+
+- [Настройка, доставка, клиентские комплекты и восстановление](docs/operations/client-updates.md)
+- [Контракт клиентских файлов](docs/specs/client-updates.md)
+- [Переход с прежнего развёртывания](docs/operations/github-transition.md)
+- [Архитектурные решения](docs/architecture/decisions/README.md)
+- [Совместимость исходной сборки](TROUBLESHOOTING.md)
+
+Наличие кода в main не означает, что он установлен на сервере. Принятый
+коммит, результат проверки мира и клиентской игры фиксируются в задаче выпуска.
