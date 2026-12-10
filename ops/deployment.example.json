@@ -1,0 +1,13 @@
+{
+  "legacy_repository": "previous-owner/previous-deployment",
+  "updates_url": "https://updates.example.invalid/aethernum/",
+  "updates_middleware": "aethernum-private@docker",
+  "bind_address": "127.0.0.1",
+  "status_host": "127.0.0.1",
+  "server_port": 25565,
+  "coolify_url": "http://127.0.0.1:8000/api/v1",
+  "controller_user": "aethernum",
+  "credential_file": "/etc/credstore.encrypted/homelab-aethernum-deploy.cred",
+  "root_temporary": "/var/cache/aethernum",
+  "timezone": "UTC"
+}

@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "minecraft": "1.21.1",
+  "neoforge": "21.1.251",
+  "java_image": "eclipse-temurin:21-jre-jammy@sha256:9e5b452b9c76fa3d7bc9b641e628ac017c100159545afc1edaba3e4787480c05",
+  "heap_mib": 4096,
+  "view_distance": 6,
+  "simulation_distance": 4,
+  "motd": "Codex Aethernum — семейный сервер",
+  "port": 25565
+}

@@ -55,3 +55,25 @@ minecraft/patchouli_data.json
 minecraft/config/ars_nouveau/search_index/
 minecraft/config/spark/
 minecraft/command_history.txt
+
+# Family build outputs and private deployment configuration
+*.jar
+*.zip
+*.tar.gz
+*.bundle
+*.class
+.env
+*.local.json
+credentials.json
+runtime/
+cache/
+world/
+.nightshift/
+.aethernum/
+minecraft/options.txt
+minecraft/fancymenu_data/
+minecraft/config/obscuria/cache/
+
+.work/
+__pycache__/
+*.pyc

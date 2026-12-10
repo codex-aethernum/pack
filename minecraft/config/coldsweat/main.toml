@@ -92,7 +92,7 @@
 	# The amount of time (in ticks) after the player spawns during which they are immune to temperature effects
 	# Default: 6000
 	# Range: > 0
-	"Grace Period Length" = 6000
+	"Grace Period Length" = 24000
 	#─────────────────────────────────────────────────────────────────────────
 	# Enables the grace period
 	"Grace Period Enabled" = true
