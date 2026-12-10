@@ -1,0 +1,9 @@
+{
+  "packwiz_installer": {
+    "version": "0.5.14",
+    "commit": "7420866dfc6ae1f68079a166e9804b7ec31a59ca",
+    "url": "https://github.com/packwiz/packwiz-installer/releases/download/v0.5.14/packwiz-installer.jar",
+    "size": 4378828,
+    "sha256": "c9f646908d340d84773948a9a7d98bc1dae250d35e1016dc6e2b8459760b5598"
+  }
+}
