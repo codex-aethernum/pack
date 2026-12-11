@@ -269,7 +269,8 @@ def chunk_metadata(chunk, *, open_sky=False, block_sections=None):
     sections = chunk['sections']
     biomes = {str(_integer(s['Y'], 'section Y')): biome_digest(s) for s in sections}
     durable = {k: v for k, v in chunk.items()
-               if k not in ('sections', 'block_entities', 'LastUpdate')}
+               if k not in ('sections', 'block_entities', 'LastUpdate', 'block_ticks', 'fluid_ticks')}
+    ticks = {k: _canonical_nbt(chunk[k]) for k in ('block_ticks', 'fluid_ticks') if k in chunk}
     retained = [{k: v for k, v in section.items() if k not in ('block_states', 'biomes')}
                 for section in sections]
     aliases = []
@@ -298,7 +299,8 @@ def chunk_metadata(chunk, *, open_sky=False, block_sections=None):
             aliases.append(str(y))
     durable['sections'] = retained
     last_update = _canonical_nbt(chunk['LastUpdate']) if 'LastUpdate' in chunk else ['missing']
-    return {'biomes': biomes, 'last_update': last_update, 'durable': _json_digest(_canonical_nbt(durable)),
+    return {'biomes': biomes, 'last_update': last_update, 'scheduled_ticks': ticks,
+            'durable': _json_digest(_canonical_nbt(durable)),
             'complete': _json_digest(_canonical_nbt(chunk)), 'redundant_skylight': sorted(aliases)}
 
 
@@ -728,6 +730,24 @@ def _diagnostics(label,values):
     return label+'='+json.dumps(values[:32],separators=(',',':'))+(f' (+{len(values)-32} more)' if len(values)>32 else '')
 
 
+def _advance_scheduled_ticks(ticks, delta):
+    expected=copy.deepcopy(ticks)
+    for rows in expected.values():
+        if not isinstance(rows,list) or len(rows)!=4 or rows[:3]!=['array',9,10]:
+            return ticks
+        for row in rows[3]:
+            if not isinstance(row,list) or len(row)!=2 or row[0]!='compound':
+                return ticks
+            fields=dict(row[1])
+            try: delay=_encoded_number(fields['t'],3)
+            except (KeyError,ValueError):return ticks
+            # Never excuse an executed/dropped tick or a clock/type change.
+            if delay < delta:return ticks
+            fields['t']=_canonical_nbt(NBTNumber(3,delay-delta))
+            row[1]=[[key,value] for key,value in sorted(fields.items())]
+    return expected
+
+
 def compare(before,after):
     preservation_digest(before);preservation_digest(after)
     if before['level_name']!=after['level_name'] or before['worldgen']!=after['worldgen']:
@@ -764,7 +784,15 @@ def compare(before,after):
                 valid_update = 0 <= previous_update <= previous_clock <= next_update == next_clock
             except (ValueError, KeyError):
                 valid_update = False
-        if bm['biomes']!=am['biomes'] or bm['durable']!=am['durable'] or not valid_update:
+        ticks_equal = bm['scheduled_ticks'] == am['scheduled_ticks']
+        if not ticks_equal and valid_update:
+            previous_clock = _encoded_number(before['level_metadata']['fields']['Time'],4)
+            next_clock = _encoded_number(after['level_metadata']['fields']['Time'],4)
+            if (am['last_update']==_canonical_nbt(NBTNumber(4,next_clock))
+                    and 0 <= next_clock-previous_clock <= 12000):
+                ticks_equal = am['scheduled_ticks'] == _advance_scheduled_ticks(
+                    bm['scheduled_ticks'],next_clock-previous_clock)
+        if bm['biomes']!=am['biomes'] or bm['durable']!=am['durable'] or not valid_update or not ticks_equal:
             changed_metadata.append(chunk)
         bs,as_=before['sections'][chunk],after['sections'][chunk]
         # Additional sections/entities in an existing chunk are unexplained
