@@ -69,6 +69,27 @@ class MetadataPreservationTests(unittest.TestCase):
                     self.assertNotEqual(nbt.preservation_digest(before),nbt.preservation_digest(after))
                     with self.assertRaises(RuntimeError):nbt.compare(before,after)
 
+    def test_loaded_scheduled_ticks_keep_absolute_due_time(self):
+        for kind in ('block_ticks', 'fluid_ticks'):
+            chunk=existing.PreservationTests().chunk()
+            chunk['LastUpdate']=nbt.NBTNumber(4,900)
+            row={'i':'minecraft:water','x':nbt.NBTNumber(3,1),'y':nbt.NBTNumber(3,2),
+                 'z':nbt.NBTNumber(3,3),'t':nbt.NBTNumber(3,24),'p':nbt.NBTNumber(3,0)}
+            chunk[kind]=nbt.NBTList([row],element_kind=10)
+            chunk['fluid_ticks' if kind=='block_ticks' else 'block_ticks']=nbt.NBTList([],element_kind=0)
+            level=self.level();before=self.evidence(level,chunk)
+            level['Data']['Time'].value+=1;level['Data']['DayTime'].value+=1
+            level['Data']['rainTime'].value-=1;level['Data']['thunderTime'].value-=1
+            chunk['LastUpdate'].value=1001;row['t'].value=23
+            after=self.evidence(level,chunk)
+            nbt.compare(before,after)
+            self.assertNotEqual(nbt.preservation_digest(before),nbt.preservation_digest(after))
+            for field,value in [('t',nbt.NBTNumber(3,22)),('t',nbt.NBTNumber(4,23)),
+                                ('i','minecraft:lava'),('p',nbt.NBTNumber(3,1))]:
+                bad=copy.deepcopy(chunk);bad[kind][0][field]=value
+                with self.subTest(kind=kind,field=field),self.assertRaises(RuntimeError):
+                    nbt.compare(before,self.evidence(level,bad))
+
     def test_unknown_level_root_data_is_not_omitted(self):
         level=self.level();level['mod_root']={'value':nbt.NBTNumber(4,1)}
         before=self.evidence(level);level['mod_root']['value'].value=2;after=self.evidence(level)

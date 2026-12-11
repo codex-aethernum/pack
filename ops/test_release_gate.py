@@ -78,11 +78,11 @@ class ReleaseGateTests(unittest.TestCase):
                 'verification': {'revision': NEW, 'checkpoint_revision': OLD,
                     'booted': True, 'minecraft_status': True, 'clean_stop': True,
                     'isolated_network': 'none', 'published_ports': [], 'live_world_mounted': False,
-                    'preservation_format': 6, 'checkpoint_preservation_sha256': 'c' * 64}}
+                    'preservation_format': 7, 'checkpoint_preservation_sha256': 'c' * 64}}
 
     def test_old_preservation_algorithm_never_authorizes_a_cutover(self):
         receipt=self.passed()
-        for value in (None,1,3,4,5):
+        for value in (None,1,3,4,5,6):
             receipt['verification']['preservation_format']=value
             self.assertEqual(gate.receipt_for(receipt,self.expected),'invalid')
 
