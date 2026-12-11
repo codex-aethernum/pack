@@ -14,7 +14,7 @@ from world import digest
 
 
 LIMIT = 64 * 1024 * 1024
-FINGERPRINT_FORMAT = 6
+FINGERPRINT_FORMAT = 7
 _BLOCK_STATE_CACHE = {}
 _BLOCK_STATE_CACHE_LIMIT = 65536
 
@@ -333,27 +333,35 @@ def _encoded_number(value, kind):
     return value[2][1]
 
 
-def _structory_load_schedule(events, clock):
-    # Locked Structory Towers 1.0.17: load.mcfunction calls fix_pillager, which
-    # replaces this exact callback with a 69-tick schedule. Other events stay exact.
+def _known_load_schedules(events, clock):
+    # Locked Structory Towers 1.0.17 and Dungeons and Taverns 4.4.4 invoke
+    # these functions from minecraft:load, replacing their pending callbacks.
+    # Exact names, callback types, shapes and delays are retained; unknown
+    # schedules, event additions/removals and duplicate names remain strict.
     expected = copy.deepcopy(events)
     if not isinstance(expected, list) or expected[:3] != ['array', 9, 10] or len(expected) != 4:
         return events
-    matches = []
+    matches = set()
+    delays = {'structory_towers:fix_pillager': 69, 'nova_structures:tick': 5}
     for event in expected[3]:
         if not isinstance(event, list) or len(event) != 2 or event[0] != 'compound':
             return events
         fields = dict(event[1])
-        if fields.get('Name') == ['string', 'structory_towers:fix_pillager']:
-            callback = ['compound', [['Name', ['string', 'structory_towers:fix_pillager']],
+        name = fields.get('Name')
+        if isinstance(name, list) and len(name) == 2 and name[0] == 'string' and name[1] in delays:
+            if name[1] in matches:
+                return events
+            callback = ['compound', [['Name', name],
                                      ['Type', ['string', 'minecraft:function']]]]
             if set(fields) != {'Callback', 'Name', 'TriggerTime'} or fields['Callback'] != callback:
                 return events
             _encoded_number(fields['TriggerTime'], 4)
-            matches.append(fields)
-            fields['TriggerTime'] = _canonical_nbt(NBTNumber(4, clock + 69))
+            matches.add(name[1])
+            fields['TriggerTime'] = _canonical_nbt(NBTNumber(4, clock + delays[name[1]]))
             event[1] = [[key, value] for key, value in sorted(fields.items())]
-    return expected if len(matches) == 1 else events
+    if matches:
+        expected[3].sort(key=lambda event: _encoded_number(dict(event[1])['TriggerTime'], 4))
+    return expected if matches else events
 
 
 def compare_level(before, after):
@@ -381,7 +389,7 @@ def compare_level(before, after):
             if _encoded_number(new[key], 3) == max(0, _encoded_number(old[key], 3) - delta):
                 continue
         elif key == 'ScheduledEvents' and 'Time' in old:
-            if new[key] == _structory_load_schedule(old[key], _encoded_number(old['Time'], 4)):
+            if new[key] == _known_load_schedules(old[key], _encoded_number(old['Time'], 4)):
                 continue
         changed.append(key)
     if changed:
@@ -481,7 +489,36 @@ def _mfix_path(name):
     return bool(re.fullmatch(r'(?:(?:DIM-1|DIM1)/|dimensions/[a-z0-9_.-]+/[a-z0-9_./-]+/)?mfix_stronghold_cache_v2\.nbt',name))
 
 
-def auxiliary_semantics(path,name):
+def _sort_saved_map(rows, keys):
+    if not isinstance(rows, NBTList) or rows.kind != 9 or rows.element_kind != 10:
+        raise ValueError('Unknown saved map type')
+    identities = []
+    for row in rows:
+        if not isinstance(row, dict) or any(not isinstance(row.get(k), str) for k in keys):
+            raise ValueError('Unknown saved map identity')
+        identities.append(tuple(row[k] for k in keys))
+    if len(set(identities)) != len(identities):
+        raise ValueError('Duplicate saved map identity')
+    rows.sort(key=lambda row: tuple(row[k] for k in keys))
+
+
+def _physical_waystones(region, chunk, anchors):
+    parent = Path(region).parent.parent.as_posix()
+    dimension = {'.': 'minecraft:overworld', 'DIM-1': 'minecraft:the_nether',
+                 'DIM1': 'minecraft:the_end'}.get(parent)
+    if parent.startswith('dimensions/'):
+        parts = parent.split('/')
+        dimension = parts[1] + ':' + '/'.join(parts[2:])
+    if dimension is None:
+        return
+    for row in chunk.get('block_entities', []):
+        if row.get('id') == 'waystones:waystone':
+            uid = tuple(_int_array(row.get('UUID'), 4, 'waystone UUID'))
+            pos = tuple(_integer(row.get(axis), 'waystone ' + axis) for axis in ('x', 'y', 'z'))
+            anchors.setdefault((dimension, uid), []).append(pos)
+
+
+def auxiliary_semantics(path,name,waystones=None):
     if path.parent.name=='poi' and path.suffix=='.mca':
         # Region allocation, timestamps and zero padding are not POI state.
         return {'kind':'poi','records':{str(i):_json_digest(_canonical_nbt(c))
@@ -489,13 +526,39 @@ def auxiliary_semantics(path,name):
     raid=bool(re.fullmatch(r'(?:(?:DIM-1|DIM1)/|dimensions/[a-z0-9_.-]+/[a-z0-9_./-]+/)?data/raids(?:_end)?\.dat',name))
     petroleum=name=='data/ImmersivePetroleum-ReservoirRegions.dat'
     colonies=name=='data/minecolonies_colony_manager.dat'
-    if not (raid or petroleum or colonies or _mfix_path(name)):return None
+    scoreboard=name=='data/scoreboard.dat'
+    waystone=name=='data/waystones.dat'
+    if not (raid or petroleum or colonies or scoreboard or waystone or _mfix_path(name)):return None
     value=_read_typed(path)
+    complete=_json_digest(_canonical_nbt(value))
     if _mfix_path(name):
         if any(not re.fullmatch('[a-f0-9]{64}',k) for k in value):raise ValueError('Unknown ModernFix cache schema')
         return {'kind':'mfix-cache','entries':{k:_json_digest(_canonical_nbt(v)) for k,v in value.items()}}
     data=value.get('data')
     if not isinstance(data,dict):raise ValueError('Unknown saved-data schema')
+    if scoreboard:
+        # Vanilla serializes maps in hash iteration order. Preserve all fields,
+        # score values, numeric types and unknown data; sort only map entries.
+        _sort_saved_map(data.get('Objectives'), ('Name',))
+        _sort_saved_map(data.get('PlayerScores'), ('Name', 'Objective'))
+    if waystone:
+        rows=data.get('Waystones')
+        if not isinstance(rows,NBTList) or rows.kind!=9 or rows.element_kind!=10:
+            raise ValueError('Unknown Waystones saved-data schema')
+        seen=set()
+        for row in rows:
+            uid=tuple(_int_array(row.get('WaystoneUid'),4,'waystone index UUID'))
+            if uid in seen:raise ValueError('Duplicate Waystones index UUID')
+            seen.add(uid)
+            pos=tuple(_int_array(row.get('BlockPos'),3,'waystone index position'))
+            physical=sorted((waystones or {}).get((row.get('World'),uid),[]))
+            # Waystones 21.1.45 onLoad sets the index to worldPosition. Both
+            # blocks of one tall waystone have the same UUID. Only that exact
+            # adjacent vertical pair can alias; block contents remain checked.
+            if (row.get('Type')=='waystones:waystone' and len(physical)==2
+                    and physical[0][0]==physical[1][0] and physical[0][2]==physical[1][2]
+                    and physical[1][1]==physical[0][1]+1 and pos in physical):
+                row['BlockPos']=NBTList(physical[0],kind=11)
     if (raid and set(data)=={'NextAvailableID','Tick','Raids'} and isinstance(data['Raids'],list)
             and not data['Raids'] and isinstance(data['Tick'],NBTNumber) and data['Tick'].kind==3):
         # An empty raid has no wave/progress to advance. IDs and every other tag remain.
@@ -528,10 +591,13 @@ def auxiliary_semantics(path,name):
         if len(set(names))!=len(names) or len(set(items))!=len(items):
             raise ValueError('Ambiguous MineColonies leaf map')
         rows.sort(key=lambda row:row['Name'])
-    return {'kind':'nbt','sha256':_json_digest(_canonical_nbt(value))}
+    result={'kind':'nbt','sha256':_json_digest(_canonical_nbt(value))}
+    if scoreboard or waystone:
+        result['complete']=complete  # Bind exact saved state in stopped checkpoints.
+    return result
 
 
-def auxiliary_files(world):
+def auxiliary_files(world,waystones=None):
     """Preserve all other durable world data, including unknown mods.
 
     POI records and the exact observed vanilla/ImmersivePetroleum/MineColonies/ModernFix
@@ -548,13 +614,17 @@ def auxiliary_files(world):
         name=path.relative_to(world).as_posix()
         if name in ('level.dat','level.dat_old','session.lock'):continue
         if path.parent.name in ('region','entities') and path.suffix=='.mca':continue
-        semantic=auxiliary_semantics(path,name)
+        semantic=auxiliary_semantics(path,name,waystones)
         result[name]=semantic if semantic is not None else {'size':path.stat().st_size,'sha256':digest(path)}
     return result
 
 
 def _same_auxiliary(name,before,after):
     if before==after:return True
+    if name in ('data/scoreboard.dat','data/waystones.dat'):
+        return (isinstance(before,dict) and isinstance(after,dict)
+                and set(before)==set(after)=={'kind','sha256','complete'}
+                and before['kind']==after['kind']=='nbt' and before['sha256']==after['sha256'])
     if (not _mfix_path(name) or not isinstance(before,dict) or not isinstance(after,dict)
             or before.get('kind')!='mfix-cache' or after.get('kind')!='mfix-cache'):
         return False
@@ -581,7 +651,7 @@ def fingerprint(world):
     if not isinstance(level,dict) or not isinstance(level.get('LevelName'),str) or not isinstance(level.get('WorldGenSettings'),dict):
         raise ValueError('Missing world identity or generation settings')
     players={p.name:digest(p) for p in sorted((world/'playerdata').glob('*.dat'))}
-    section_hashes={};entity_hashes={};metadata={}
+    section_hashes={};entity_hashes={};metadata={};waystones={}
     for region,index,chunk in chunks(world):
         key=region+':'+str(index)
         if key in section_hashes:raise ValueError('Duplicate chunk key')
@@ -589,6 +659,7 @@ def fingerprint(world):
             section_hashes[key],entity_hashes[key]=chunk_evidence(region,index,chunk)
             metadata[key]=chunk_metadata(chunk,open_sky=Path(region).parent.as_posix()=='region',
                                          block_sections=section_hashes[key])
+            _physical_waystones(region,chunk,waystones)
         except (ValueError,TypeError) as error:
             raise ValueError(key+': '+str(error)) from error
     entity_chunks={};seen=set()
@@ -604,7 +675,7 @@ def fingerprint(world):
             entity_chunks[key]=record
         except (ValueError,TypeError) as error:
             raise ValueError(key+': '+str(error)) from error
-    files=auxiliary_files(world)
+    files=auxiliary_files(world,waystones)
     worldgen,duplicates=canonical_worldgen(level.get('WorldGenSettings'))
     return {'format':FINGERPRINT_FORMAT,'level_name':level.get('LevelName'),'worldgen':worldgen,
             'duplicate_biome_entries':duplicates,'players':players,'chunks':sorted(section_hashes),
