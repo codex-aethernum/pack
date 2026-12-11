@@ -76,6 +76,7 @@ class MetadataPreservationTests(unittest.TestCase):
             row={'i':'minecraft:water','x':nbt.NBTNumber(3,1),'y':nbt.NBTNumber(3,2),
                  'z':nbt.NBTNumber(3,3),'t':nbt.NBTNumber(3,24),'p':nbt.NBTNumber(3,0)}
             chunk[kind]=nbt.NBTList([row],element_kind=10)
+            chunk['fluid_ticks' if kind=='block_ticks' else 'block_ticks']=nbt.NBTList([],element_kind=0)
             level=self.level();before=self.evidence(level,chunk)
             level['Data']['Time'].value+=1;level['Data']['DayTime'].value+=1
             level['Data']['rainTime'].value-=1;level['Data']['thunderTime'].value-=1

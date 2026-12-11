@@ -733,7 +733,8 @@ def _diagnostics(label,values):
 def _advance_scheduled_ticks(ticks, delta):
     expected=copy.deepcopy(ticks)
     for rows in expected.values():
-        if not isinstance(rows,list) or len(rows)!=4 or rows[:3]!=['array',9,10]:
+        if (not isinstance(rows,list) or len(rows)!=4 or rows[:2]!=['array',9]
+                or rows[2] not in (0,10) or (rows[2]==0 and rows[3])):
             return ticks
         for row in rows[3]:
             if not isinstance(row,list) or len(row)!=2 or row[0]!='compound':
